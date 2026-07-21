@@ -58,6 +58,19 @@ describe Cases::WebFetch do
     end
   end
 
+  context "when upstream returns null links" do
+    let(:response_body) do
+      { title: "Plain text", content: "body", links: nil }.to_json
+    end
+
+    it "returns the content with an empty related-content list" do
+      result = run!
+
+      expect(result.content).to eq("body")
+      expect(result.related_content).to eq([])
+    end
+  end
+
   context "when gateway responds with error" do
     let(:response_status) { 500 }
     let(:response_body) { "Failure" }

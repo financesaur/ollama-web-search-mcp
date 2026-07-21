@@ -83,7 +83,7 @@ class Cases::WebFetch < ServiceObject
       url:,
       resolved_url: result["url"],
       content: result["content"],
-      related_content: result["links"].map { |link| Value::ContentPointer.new(link:) },
+      related_content: Array(result["links"]).map { |link| Value::ContentPointer.new(link:) },
       source_type: :fetch,
     )
   end
