@@ -241,17 +241,28 @@ describe Adapters::OllamaGateway do
       events = []
       allow(gateway).to receive(:warn) { |event| events << JSON.parse(event) }
 
-      gateway.process_web_fetch!(url: "https://user:secret@example.com/path?token=secret#private")
+      MCPExt::RequestContext.with_correlation_id("transport-request-id") do
+        gateway.process_web_fetch!(url: "https://user:secret@example.com:8443/path?token=secret#private")
+      end
 
       expect(events.fetch(0)).to include(
+        "correlation_id" => "transport-request-id",
         "operation" => "fetch",
-        "requested_url" => "https://example.com/path",
+        "requested_url" => "https://example.com:8443/path",
         "returned_url" => url,
         "upstream_http_status" => 200,
       )
-      expect(events.fetch(0).fetch("correlation_id")).not_to be_empty
       expect(events.fetch(0).keys).not_to include("content")
       expect(events.fetch(0).to_json).not_to include("secret", "token", "private")
+    end
+
+    it "omits malformed URLs from telemetry" do
+      events = []
+      allow(gateway).to receive(:warn) { |event| events << JSON.parse(event) }
+
+      gateway.process_web_fetch!(url: "https://invalid host/")
+
+      expect(events.fetch(0)).not_to have_key("requested_url")
     end
   end
 end

@@ -89,6 +89,38 @@ describe MCPExt::TransportHandler do
       expect(MCPExt::RequestContext.correlation_id).to be_nil
     end
 
+    it "generates a correlation ID when JSON-RPC has no request ID" do
+      returned_launcher
+      correlation_ids = []
+      allow(server).to receive(:handle_json) do
+        correlation_ids << MCPExt::RequestContext.correlation_id
+        "serialized response"
+      end
+      payload = { jsonrpc: "2.0", method: "tools/list" }.to_json
+      env = Rack::MockRequest.env_for("/mcp", method: "POST", input: payload)
+
+      config[:app].call(env)
+
+      expect(correlation_ids.fetch(0)).to match(/\A[0-9a-f-]{36}\z/)
+      expect(MCPExt::RequestContext.correlation_id).to be_nil
+    end
+
+    it "passes malformed JSON to the server within a generated correlation scope" do
+      returned_launcher
+      correlation_ids = []
+      allow(server).to receive(:handle_json) do
+        correlation_ids << MCPExt::RequestContext.correlation_id
+        "serialized response"
+      end
+      payload = "{invalid"
+      env = Rack::MockRequest.env_for("/mcp", method: "POST", input: payload)
+
+      config[:app].call(env)
+
+      expect(correlation_ids.fetch(0)).to match(/\A[0-9a-f-]{36}\z/)
+      expect(MCPExt::RequestContext.correlation_id).to be_nil
+    end
+
     context "without an explicit port" do
       let(:transport_data) { {} }
       let(:context) { MCPExt::ServerContext.new(server:, transport:) }

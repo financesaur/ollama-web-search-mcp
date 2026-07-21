@@ -103,7 +103,7 @@ module Adapters::OllamaGateway # rubocop:disable Metrics/ModuleLength
     Net::HTTP.start(
       uri.hostname,
       uri.port,
-      use_ssl: uri.scheme == "https",
+      use_ssl: true,
       open_timeout: Application.ollama_open_timeout,
       read_timeout: Application.ollama_read_timeout,
       write_timeout: Application.ollama_write_timeout,
@@ -121,10 +121,9 @@ module Adapters::OllamaGateway # rubocop:disable Metrics/ModuleLength
     MCPExt::RequestContext.with_correlation_id(correlation_id, &)
   end
 
-  def telemetry_context(operation:, requested_url: nil, correlation_id: nil)
-    resolved_correlation_id = correlation_id || MCPExt::RequestContext.correlation_id || SecureRandom.uuid
+  def telemetry_context(operation:, requested_url: nil)
     {
-      operation:, requested_url:, correlation_id: resolved_correlation_id,
+      operation:, requested_url:, correlation_id: MCPExt::RequestContext.correlation_id,
       started: Process.clock_gettime(Process::CLOCK_MONOTONIC),
     }
   end
