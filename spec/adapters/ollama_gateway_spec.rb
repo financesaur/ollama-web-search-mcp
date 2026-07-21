@@ -8,8 +8,95 @@ describe Adapters::OllamaGateway do
   let(:api_key) { "test-api-key" }
   let(:query) { "test query" }
   let(:url) { "https://example.com" }
+  let(:web_action) { "web_fetch" }
+  let(:response_body) { data[:fetch_response] }
 
   let(:request) { requests.first }
+
+  describe "connection lifecycle" do
+    let(:response) { instance_double(Net::HTTPResponse, code: "200", body: data[:fetch_response]) }
+    let(:clients) do
+      Array.new(2) { instance_double(Net::HTTP, post: response) }
+    end
+
+    it "starts a fresh configured connection for every request" do
+      calls = 0
+      allow(Net::HTTP).to receive(:start) do |host, port, **options, &block|
+        expect([host, port]).to eq(["ollama.com", 443])
+        expect(options).to include(use_ssl: true, open_timeout: 10, read_timeout: 60, write_timeout: 30)
+        block.call(clients.fetch(calls)).tap { calls += 1 }
+      end
+
+      2.times { gateway.process_web_fetch!(url:) }
+      expect(calls).to eq(2)
+    end
+
+    it "does not mix simultaneous fetch responses between callers" do
+      urls = 5.times.map { |index| "https://example.com/#{index}" }
+      starts = []
+      mutex = Mutex.new
+      allow(Net::HTTP).to receive(:start) do |_host, _port, **_options, &block|
+        caller_url = Thread.current[:caller_url]
+        client = Object.new
+        client.define_singleton_method(:post) do |_path, body, _headers|
+          raise "wrong request" unless JSON.parse(body).fetch("url") == caller_url
+
+          sleep((5 - caller_url.split("/").last.to_i) * 0.005)
+          Struct.new(:code, :body).new(
+            "200", { title: caller_url, url: caller_url, content: "content #{caller_url}", links: [] }.to_json,
+          )
+        end
+        mutex.synchronize { starts << caller_url }
+        block.call(client)
+      end
+
+      results = urls.to_h do |caller_url|
+        thread = Thread.new do
+          Thread.current[:caller_url] = caller_url
+          gateway.process_web_fetch!(url: caller_url)
+        end
+        [caller_url, thread]
+      end.transform_values(&:value)
+
+      expect(starts.sort).to eq(urls.sort)
+      urls.each do |caller_url|
+        expect(results.fetch(caller_url)).to include("url" => caller_url, "content" => "content #{caller_url}")
+      end
+    end
+  end
+
+  describe "transport error classification" do
+    exception_cases = {
+      open_timeout: [Net::OpenTimeout, :open_timeout],
+      read_timeout: [Net::ReadTimeout, :read_timeout],
+      write_timeout: [Net::WriteTimeout, :write_timeout],
+      dns: [SocketError, :dns],
+      ssl: [OpenSSL::SSL::SSLError, :ssl],
+      transport: [EOFError, :transport],
+      connection_reset: [Errno::ECONNRESET, :transport],
+      broken_pipe: [Errno::EPIPE, :transport],
+      refused: [Errno::ECONNREFUSED, :transport],
+    }
+
+    exception_cases.each do |name, (exception_class, category)|
+      it "classifies #{name}" do
+        allow(Net::HTTP).to receive(:start).and_raise(exception_class.new("failure"))
+
+        expect { gateway.process_web_fetch!(url:) }.to raise_error(Adapters::OllamaGateway::HTTPError) do |error|
+          expect(error.category).to eq(category)
+        end
+      end
+    end
+
+    it "classifies non-200 responses without changing the legacy message" do
+      stub_request(:post, request_url).to_return(status: 503, body: "failure")
+
+      expect { gateway.process_web_fetch!(url:) }
+        .to raise_error(Adapters::OllamaGateway::HTTPError, "Error: HTTP 503 - failure") do |error|
+          expect(error.category).to eq(:http_status)
+        end
+    end
+  end
 
   describe ".process_web_search!" do
     let(:web_action) { "web_search" }
@@ -79,7 +166,7 @@ describe Adapters::OllamaGateway do
     context "when the API response is invalid JSON" do
       let(:response_body) { "{invalid json}" }
 
-      it "raises a JSON::ParserError" do
+      it "preserves the parser error" do
         expect { gateway.process_web_search!(query:, max_results:) }.to raise_error(JSON::ParserError)
       end
     end
@@ -89,7 +176,7 @@ describe Adapters::OllamaGateway do
 
       it "raises an HTTPError for timeout" do
         expect { gateway.process_web_search!(query:, max_results:) }
-          .to raise_error(Adapters::OllamaGateway::HTTPError, /HTTP Timeout/)
+          .to raise_error(Adapters::OllamaGateway::HTTPError, /HTTP Timeout:/)
       end
     end
   end
@@ -136,7 +223,7 @@ describe Adapters::OllamaGateway do
     context "when the API response is invalid JSON" do
       let(:response_body) { "{invalid json}" }
 
-      it "raises a JSON::ParserError" do
+      it "preserves the parser error" do
         expect { gateway.process_web_fetch!(url:) }.to raise_error(JSON::ParserError)
       end
     end
@@ -146,8 +233,25 @@ describe Adapters::OllamaGateway do
 
       it "raises an HTTPError for timeout" do
         expect { gateway.process_web_fetch!(url:) }
-          .to raise_error(Adapters::OllamaGateway::HTTPError, /HTTP Timeout/)
+          .to raise_error(Adapters::OllamaGateway::HTTPError, /HTTP Timeout:/)
       end
+    end
+
+    it "emits content-free telemetry with the request correlation ID" do
+      events = []
+      allow(gateway).to receive(:warn) { |event| events << JSON.parse(event) }
+
+      gateway.process_web_fetch!(url: "https://user:secret@example.com/path?token=secret#private")
+
+      expect(events.fetch(0)).to include(
+        "operation" => "fetch",
+        "requested_url" => "https://example.com/path",
+        "returned_url" => url,
+        "upstream_http_status" => 200,
+      )
+      expect(events.fetch(0).fetch("correlation_id")).not_to be_empty
+      expect(events.fetch(0).keys).not_to include("content")
+      expect(events.fetch(0).to_json).not_to include("secret", "token", "private")
     end
   end
 end

@@ -139,6 +139,8 @@ class Cases::Node::RenderMarkdown < ServiceObject
     MARKDOWN
   end
 
+  def render_resolved_url_node(node) = "**Resolved URL:** #{node.data.fetch(:url)}"
+
   # Renders a links node to Markdown
   #
   # Creates a links section with bulleted list of URLs.

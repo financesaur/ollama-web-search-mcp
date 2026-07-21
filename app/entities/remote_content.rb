@@ -27,6 +27,7 @@ class Entities::RemoteContent < AbstractStruct
 
   attribute :title, Types::String
   attribute :url, Types::String
+  attribute? :resolved_url, Types::String.optional
   attribute :content, Types::String
   attribute :related_content, Types::Array.of(Value::ContentPointer).default([].freeze)
   attribute :source_type, Types::Symbol.default(:unknown)

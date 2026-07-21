@@ -65,13 +65,28 @@ describe MCPExt::TransportHandler do
       returned_launcher.call
       expect(launcher).to have_received(:run)
 
-      env = Rack::MockRequest.env_for("/mcp", method: "POST", input: "payload")
+      payload = { jsonrpc: "2.0", id: 42, method: "tools/list" }.to_json
+      env = Rack::MockRequest.env_for("/mcp", method: "POST", input: payload)
       rack_response = config[:app].call(env)
 
       expect(rack_response).to eq(
         [200, { "Content-Type" => "application/json" }, ["serialized response"]],
       )
-      expect(server).to have_received(:handle_json).with("payload")
+      expect(server).to have_received(:handle_json).with(payload)
+      expect(MCPExt::RequestContext.correlation_id).to be_nil
+    end
+
+    it "scopes the JSON-RPC id and clears it when handling fails" do
+      returned_launcher
+      allow(server).to receive(:handle_json) do
+        expect(MCPExt::RequestContext.correlation_id).to eq("failure-id")
+        raise "failure"
+      end
+      payload = { jsonrpc: "2.0", id: "failure-id", method: "tools/call" }.to_json
+      env = Rack::MockRequest.env_for("/mcp", method: "POST", input: payload)
+
+      expect { config[:app].call(env) }.to raise_error("failure")
+      expect(MCPExt::RequestContext.correlation_id).to be_nil
     end
 
     context "without an explicit port" do

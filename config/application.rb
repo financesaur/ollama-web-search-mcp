@@ -11,6 +11,8 @@ require "bundler/setup"
 Bundler.require(:default)
 
 require "net/http"
+require "digest"
+require "securerandom"
 require "stringio"
 
 require "puma/configuration"
@@ -53,6 +55,27 @@ module Application
   #   max_results = Application.max_results_by_default
   #   # => 5
   def max_results_by_default = 5
+
+  # @return [Float] upstream TCP/TLS connection timeout in seconds
+  def ollama_open_timeout = positive_float_env("OLLAMA_OPEN_TIMEOUT", 10)
+
+  # @return [Float] upstream response read timeout in seconds
+  def ollama_read_timeout = positive_float_env("OLLAMA_READ_TIMEOUT", 60)
+
+  # @return [Float] upstream request write timeout in seconds
+  def ollama_write_timeout = positive_float_env("OLLAMA_WRITE_TIMEOUT", 30)
+
+  # Read a positive float from the environment with a safe default.
+  #
+  # @param name [String] environment variable name
+  # @param default [Numeric] fallback value
+  # @return [Float, Numeric] configured positive value or the fallback
+  def positive_float_env(name, default)
+    value = Float(ENV.fetch(name, default))
+    value.positive? ? value : default
+  rescue ArgumentError, TypeError
+    default
+  end
 
   # Returns the default HTTP server port
   #

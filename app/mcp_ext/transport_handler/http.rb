@@ -52,6 +52,11 @@ class MCPExt::TransportHandler::Http < MCPExt::TransportHandler
   # @api private
   def handle_request(env)
     request = Rack::Request.new(env)
-    server.handle_json(request.body.read)
+    body = request.body.read
+    request_id = JSON.parse(body)["id"]
+    correlation_id = request_id ? request_id.to_s[0, 128] : SecureRandom.uuid
+    MCPExt::RequestContext.with_correlation_id(correlation_id) { server.handle_json(body) }
+  rescue JSON::ParserError
+    MCPExt::RequestContext.with_correlation_id(SecureRandom.uuid) { server.handle_json(body) }
   end
 end

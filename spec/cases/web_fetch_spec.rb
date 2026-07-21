@@ -22,11 +22,40 @@ describe Cases::WebFetch do
     expect(result).to be_a(Entities::RemoteContent)
     expect(result.title).to eq("Example Web Page")
     expect(result.url).to eq("https://example.com")
+    expect(result.resolved_url).to eq("https://example.com")
     expect(result.content).to eq("This is the main content of the fetched web page.")
     expect(result.related_content.map(&:link)).to eq(["https://example.com", "https://example.com/about"])
 
     expect(requests.size).to eq(1)
     expect(requests.first.body).to be_json_as(url: "https://example.com")
+  end
+
+  context "when upstream returns a resolved URL" do
+    let(:response_body) do
+      {
+        title: "Resolved", url: "https://www.example.com/final", content: "body",
+        links: ["https://example.com/link"],
+      }.to_json
+    end
+
+    it "keeps requested and returned provenance distinct in tool formatting" do
+      result = run!
+      output = Cases::Formatter::FetchResult.call!(result)
+
+      expect(result.url).to eq("https://example.com")
+      expect(result.resolved_url).to eq("https://www.example.com/final")
+      expect(output).to eq(<<~MARKDOWN.rstrip)
+        **Source:** fetch
+        **URL:** https://example.com
+        **Resolved URL:** https://www.example.com/final
+        **Content:**
+        ---
+        body
+        ---
+        **Links:**
+        - [https://example.com/link](https://example.com/link)
+      MARKDOWN
+    end
   end
 
   context "when gateway responds with error" do

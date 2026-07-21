@@ -84,18 +84,21 @@ class Cases::Formatter::FetchResult < Cases::Formatter::Base
   # @example Empty schema structure
   #   build_empty_schema # => RootNode with metadata and header sections
   def build_empty_schema
+    children = [
+      Value::Node.new(
+        type: :metadata,
+        data: { source: result.source_type, url: result.url },
+      ),
+    ]
+    append_resolved_url(children)
+    children << Value::Node.new(
+      type: :header,
+      data: { text: "No content found for URL: #{result.url}" },
+    )
+
     Value::RootNode.new(
       metadata: { url: result.url, source: result.source_type },
-      children: [
-        Value::Node.new(
-          type: :metadata,
-          data: { source: result.source_type, url: result.url },
-        ),
-        Value::Node.new(
-          type: :header,
-          data: { text: "No content found for URL: #{result.url}" },
-        ),
-      ],
+      children:,
     )
   end
 
@@ -112,6 +115,7 @@ class Cases::Formatter::FetchResult < Cases::Formatter::Base
     children = []
 
     children << build_metadata_node
+    append_resolved_url(children)
     children << build_content_node if content_present?
     children << build_links_node if links_present?
 
@@ -132,6 +136,13 @@ class Cases::Formatter::FetchResult < Cases::Formatter::Base
       type: :metadata,
       data: { source: result.source_type, url: result.url },
     )
+  end
+
+  def append_resolved_url(children)
+    resolved_url = result.resolved_url.to_s
+    return if resolved_url.strip.empty? || resolved_url == result.url
+
+    children << Value::Node.new(type: :resolved_url, data: { url: resolved_url })
   end
 
   # Checks if content is present in the result
