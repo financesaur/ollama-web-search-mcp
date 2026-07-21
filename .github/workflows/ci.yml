@@ -208,8 +208,15 @@ jobs:
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
             docker tag ollama-web-search-mcp:smoke "$tag"
-            push_output=$(docker push "$tag" | tee /dev/stderr)
-            pushed_digest=$(awk '/^digest: / { print $2 }' <<< "$push_output")
+            push_output=$(docker push "$tag" 2>&1 | tee /dev/stderr)
+            pushed_digest=$(awk '{
+              for (i = 1; i <= NF; i++) {
+                if ($i == "digest:" && $(i + 1) ~ /^sha256:/) {
+                  print $(i + 1)
+                  exit
+                }
+              }
+            }' <<< "$push_output")
             [ -n "$pushed_digest" ]
 
             if [ -n "$digest" ] && [ "$digest" != "$pushed_digest" ]; then
