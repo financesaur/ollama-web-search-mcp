@@ -1,0 +1,13 @@
+.git
+.github
+.bundle
+.env
+.env.*
+.rubocop_cache
+coverage
+doc
+pkg
+spec
+tmp
+*.gem
+*.log
